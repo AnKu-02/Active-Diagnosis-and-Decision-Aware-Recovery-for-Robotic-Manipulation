@@ -1,0 +1,30 @@
+{
+  "name": "pick_failure_illustrative_only",
+  "model_status": "ILLUSTRATIVE ASSUMPTIONS, NOT CALIBRATED ROBOT DATA",
+  "hypotheses": ["pose_offset", "weak_grasp", "object_unreachable"],
+  "prior": {"pose_offset": 0.5, "weak_grasp": 0.35, "object_unreachable": 0.15},
+  "recoveries": {
+    "retry_pose_adjustment": {"pose_offset": 0.9, "weak_grasp": -0.5, "object_unreachable": -1.0},
+    "retry_grip_check": {"pose_offset": -0.3, "weak_grasp": 0.9, "object_unreachable": -1.0}
+  },
+  "probes": {
+    "supervised_reobserve": {
+      "cost": 0.08,
+      "outcomes": ["pose_offset_visible", "no_pose_offset_visible"],
+      "likelihoods": {
+        "pose_offset": {"pose_offset_visible": 0.8, "no_pose_offset_visible": 0.2},
+        "weak_grasp": {"pose_offset_visible": 0.15, "no_pose_offset_visible": 0.85},
+        "object_unreachable": {"pose_offset_visible": 0.5, "no_pose_offset_visible": 0.5}
+      }
+    },
+    "supervised_grip_check": {
+      "cost": 0.1,
+      "outcomes": ["grip_issue_visible", "no_grip_issue_visible"],
+      "likelihoods": {
+        "pose_offset": {"grip_issue_visible": 0.1, "no_grip_issue_visible": 0.9},
+        "weak_grasp": {"grip_issue_visible": 0.9, "no_grip_issue_visible": 0.1},
+        "object_unreachable": {"grip_issue_visible": 0.3, "no_grip_issue_visible": 0.7}
+      }
+    }
+  }
+}

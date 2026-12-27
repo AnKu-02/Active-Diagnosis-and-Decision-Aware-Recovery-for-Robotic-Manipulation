@@ -1,0 +1,14 @@
+{
+  "source": "hypothetical",
+  "task_observation": {
+    "label": "failure",
+    "note": "Algorithm test fixture. Suppose an object remained at the pick point after the lift."
+  },
+  "diagnostic_outcomes": [
+    {
+      "probe": "supervised_grip_check",
+      "outcome": "grip_issue_visible",
+      "note": "Hypothetical result chosen to test the Bayesian update and recovery recommendation."
+    }
+  ]
+}
