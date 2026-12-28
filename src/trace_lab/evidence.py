@@ -67,6 +67,11 @@ def inspect_capture(directory):
     captured_at = datetime.fromisoformat(record["captured_at_utc"])
     if captured_at.utcoffset() is None:
         raise ValueError("Expected a timezone-aware host capture timestamp")
+    camera_offset = round(camera_ns / 1e9 - captured_at.timestamp(), 6)
+    joint_offset = round(joint_ns / 1e9 - captured_at.timestamp(), 6)
+    timing_warnings = []
+    if max(abs(camera_offset), abs(joint_offset)) > 5:
+        timing_warnings.append("ROS header and capture-host timestamps differ by more than five seconds. Verify clock alignment.")
     return {
         "observation_sha256": sha256(metadata_bytes).hexdigest(),
         "observation": record,
@@ -75,7 +80,33 @@ def inspect_capture(directory):
             "joint_count": len(names),
             "timing_method": "sequential ROS samples; synchronization unverified",
             "joint_minus_camera_header_ns": joint_ns - camera_ns,
-            "camera_header_minus_host_capture_seconds": round(camera_ns / 1e9 - captured_at.timestamp(), 6),
+            "camera_header_minus_host_capture_seconds": camera_offset,
+            "joint_header_minus_host_capture_seconds": joint_offset,
             "clock_alignment_verified": False,
+            "timing_warnings": timing_warnings,
         },
     }
+
+
+def trial_capture_paths(trial, trial_directory):
+    """Resolve operator-assigned capture roles without ordering by ROS timestamps."""
+    references = {}
+    if "captures" in trial:
+        captures = trial["captures"]
+        if not isinstance(captures, dict) or set(captures) != {"before", "after"}:
+            raise ValueError("trial captures must contain before and after directories")
+        references.update(captures)
+    for index, diagnostic in enumerate(trial.get("diagnostic_outcomes", []), start=1):
+        if "capture" in diagnostic:
+            references["diagnostic_{:02d}".format(index)] = diagnostic["capture"]
+    if references and trial["source"] == "hypothetical":
+        raise ValueError("Hypothetical trials cannot include a real capture")
+
+    paths = {}
+    for phase, directory in references.items():
+        if not isinstance(directory, str) or not directory.strip():
+            raise ValueError("{} capture must be a nonempty directory path".format(phase))
+        paths[phase] = (trial_directory / directory).resolve()
+    if "before" in paths and paths["before"] == paths["after"]:
+        raise ValueError("Before and after must be separate captures")
+    return paths

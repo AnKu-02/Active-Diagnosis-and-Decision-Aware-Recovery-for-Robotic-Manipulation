@@ -1,0 +1,21 @@
+{
+  "source": "operator_recorded",
+  "trial_id": "",
+  "metadata": {
+    "operator": "",
+    "dishmate_skill": "",
+    "object": "",
+    "placement_target": "",
+    "setup_note": ""
+  },
+  "captures": {
+    "before": "before",
+    "after": "after"
+  },
+  "task_observation": {
+    "label": null,
+    "note": ""
+  },
+  "available_probes": [],
+  "diagnostic_outcomes": []
+}

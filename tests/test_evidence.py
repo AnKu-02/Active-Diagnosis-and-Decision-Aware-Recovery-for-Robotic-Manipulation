@@ -39,6 +39,8 @@ class TestCaptureEvidence(unittest.TestCase):
         self.assertTrue(validation["jpeg_verified"])
         self.assertEqual(validation["joint_minus_camera_header_ns"], 100_000_000)
         self.assertFalse(validation["clock_alignment_verified"])
+        self.assertTrue(validation["timing_warnings"])
+        self.assertEqual(evidence["observation"], self.metadata)
 
     def test_rejects_an_image_changed_after_capture(self):
         (self.directory / "frame.jpg").write_bytes(self.image + b"changed")
@@ -63,6 +65,45 @@ class TestCaptureEvidence(unittest.TestCase):
                 self.assertEqual(experiment["result_scope"], expected_scope)
                 self.assertEqual(record["result"]["belief"], experiment["scenario_model"]["prior"])
                 self.assertEqual(record["result"]["recommendation"], "supervised_grip_check")
+
+    def test_operator_trial_logs_before_after_and_recorded_probe_capture(self):
+        folder = self.directory / "trial"
+        folder.mkdir()
+        for phase in ("before", "after", "probe_01"):
+            capture = folder / phase
+            capture.mkdir()
+            (capture / "frame.jpg").write_bytes(self.image)
+            (capture / "observation.json").write_text(json.dumps(self.metadata), encoding="utf-8")
+        scenario = Path(__file__).resolve().parents[1] / "config" / "illustrative_pick.json"
+        case = folder / "trial.json"
+        for label in ("success", "failure"):
+            with self.subTest(label=label):
+                diagnostics = [] if label == "success" else [{
+                    "probe": "supervised_grip_check", "outcome": "grip_issue_visible",
+                    "note": "Simulated evidence fixture", "capture": "probe_01",
+                }]
+                case.write_text(json.dumps({
+                    "source": "operator_recorded", "trial_id": "test_fixture",
+                    "captures": {"before": "before", "after": "after"},
+                    "task_observation": {"label": label, "note": "Simulated test label"},
+                    "diagnostic_outcomes": diagnostics,
+                }), encoding="utf-8")
+                log = self.directory / (label + ".json")
+                argv = ["trace-lab", "--scenario", str(scenario), "--trial", str(case), "--log", str(log)]
+                with patch("sys.argv", argv), patch("trace_lab.evidence._jpeg_shape", return_value=(3, 2, 3)):
+                    with redirect_stdout(io.StringIO()):
+                        main()
+                record = json.loads(log.read_bytes())
+                captures = record["experiment"]["captures"]
+                self.assertEqual(captures["before"]["observation"], self.metadata)
+                self.assertEqual(Path(captures["after"]["directory"]), folder / "after")
+                if label == "success":
+                    self.assertEqual(set(captures), {"before", "after"})
+                    self.assertEqual(record["result"]["recommendation"], "no_action")
+                else:
+                    self.assertEqual(Path(captures["diagnostic_01"]["directory"]), folder / "probe_01")
+                    self.assertAlmostEqual(record["result"]["belief"]["weak_grasp"], 0.315 / 0.41)
+                    self.assertEqual(record["result"]["recommendation"], "retry_grip_check")
 
 
 if __name__ == "__main__":

@@ -10,6 +10,23 @@ from .core import Scenario
 from .trial import replay_trial
 
 
+def _capture_evidence(directory, log_path):
+    from .evidence import inspect_capture
+
+    try:
+        evidence = inspect_capture(directory)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        raise ValueError("Cannot verify capture {}: {}".format(directory, exc)) from exc
+    evidence["directory"] = str(directory.resolve())
+    if log_path:
+        try:
+            evidence["directory_relative_to_log"] = os.path.relpath(directory, Path(log_path).parent)
+        except ValueError:
+            # Windows paths on different drives have no relative form.
+            pass
+    return evidence
+
+
 def main():
     parser = argparse.ArgumentParser(description="TRACE offline planner (NO hardware commands)")
     parser.add_argument("--scenario", default="config/illustrative_pick.json")
@@ -17,7 +34,7 @@ def main():
     parser.add_argument("--outcome", help="Observed outcome of that probe")
     parser.add_argument("--log", help="Optional output JSON path")
     parser.add_argument("--capture", type=Path, help="Saved directory containing observation.json and frame.jpg")
-    parser.add_argument("--trial", type=Path, help="JSON with the task label and ordered diagnostic outcomes")
+    parser.add_argument("--trial", type=Path, help="JSON with task label, capture paths and ordered diagnostic outcomes")
     parser.add_argument("--capture-note", help="Operator context for the saved capture")
     parser.add_argument("--failure-label", help="Operator's description of an actual failure associated with --capture")
     args = parser.parse_args()
@@ -33,6 +50,7 @@ def main():
     if args.trial and (args.probe or args.failure_label is not None):
         parser.error("Record labels and diagnostic outcomes inside --trial when using it")
 
+    capture_paths = {}
     try:
         scenario_bytes = Path(args.scenario).read_bytes()
         data = json.loads(scenario_bytes)
@@ -43,6 +61,11 @@ def main():
             replay = replay_trial(model, trial)
             if trial["source"] == "hypothetical" and args.capture:
                 parser.error("Hypothetical trials cannot include a real capture")
+            from .evidence import trial_capture_paths
+
+            capture_paths = trial_capture_paths(trial, args.trial.parent)
+            if args.capture and "before" in capture_paths:
+                parser.error("Use trial captures.before and captures.after without --capture")
             recommendation = replay["result"]
         else:
             belief = model.update(model.prior, args.probe, args.outcome) if args.probe else model.prior
@@ -60,21 +83,11 @@ def main():
               "observation": {"probe": args.probe, "outcome": args.outcome} if args.probe else None,
               "result": recommendation,
               "disclaimer": "This is a non-actuating recommendation using supplied model assumptions, not a measured robot result."}
-    evidence = None
-    if args.capture:
-        from .evidence import inspect_capture
-
-        try:
-            evidence = inspect_capture(args.capture)
-        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
-            parser.error("Cannot verify capture {}: {}".format(args.capture, exc))
-        evidence["directory"] = str(args.capture.resolve())
-        if args.log:
-            try:
-                evidence["directory_relative_to_log"] = os.path.relpath(args.capture, Path(args.log).parent)
-            except ValueError:
-                # Windows paths on different drives have no relative form.
-                pass
+    try:
+        evidence = _capture_evidence(args.capture, args.log) if args.capture else None
+        trial_evidence = {phase: _capture_evidence(path, args.log) for phase, path in capture_paths.items()}
+    except ValueError as exc:
+        parser.error(str(exc))
     if args.capture or args.trial:
         experiment = {
             "schema_version": 1,
@@ -98,6 +111,8 @@ def main():
                     "Each probe is eligible at most once per trial. Ranking uses one-step net EVSI.",
                 ],
             })
+            if trial_evidence:
+                experiment["captures"] = trial_evidence
         else:
             experiment.update({
                 "case_status": "operator_labeled_failure" if failure_label else "unlabeled_baseline",
